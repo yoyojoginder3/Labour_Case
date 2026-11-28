@@ -17,23 +17,14 @@ import {
   Scale, 
   Gavel, 
   User, 
-  FileText, 
-  CheckCircle2, 
-  AlertCircle,
   ExternalLink,
-  Search,
-  Filter,
   MessageSquare,
   Smartphone,
-  Share2,
-  Send,
-  Phone
+  Share2
 } from 'lucide-react';
 import { 
   HearingMessageModal, 
-  formatSingleCaseMessage, 
-  formatBoardMessage,
-  HearingItemForMsg 
+  formatBoardMessage
 } from './HearingMessageModal';
 
 interface HearingItem {
@@ -44,6 +35,7 @@ interface HearingItem {
   advocate: string;
   applicant: string;
   court: string;
+  courtLocation: string;
   summary: string;
   status: string;
   rawDate: string; // e.g. "20/10/2026"
@@ -117,10 +109,10 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
   const [currentYear, setCurrentYear] = useState(todayYear);
   const [currentMonth, setCurrentMonth] = useState(todayMonth);
   
-  // Selected date filter (Default: today's date)
+  // Selected date / range filter (Default: today's date)
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(todayDayKey);
+  const [dateRangeFilter, setDateRangeFilter] = useState<'selected' | '7days' | '15days' | '1month' | '3months' | 'all'>('selected');
   const [courtFilter, setCourtFilter] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState('');
 
   // WhatsApp & SMS messaging state
   const [isMsgModalOpen, setIsMsgModalOpen] = useState(false);
@@ -161,6 +153,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           advocate: (row[hcCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[hcCols.empCol] || '',
           court: 'હાઈકોર્ટ (HC)',
+          courtLocation: 'હાઈકોર્ટ',
           summary: row[hcCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
           rawDate: dateStr,
@@ -194,6 +187,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           advocate: (row[labourCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[labourCols.empCol] || '',
           court: `લેબર કોર્ટ (${courtName})`,
+          courtLocation: courtName,
           summary: row[labourCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
           rawDate: dateStr,
@@ -227,6 +221,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           advocate: (row[itCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[itCols.empCol] || '',
           court: `ઔદ્યોગિક અદાલત IT (${courtName})`,
+          courtLocation: courtName,
           summary: row[itCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
           rawDate: dateStr,
@@ -289,24 +284,79 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
     return hearingsByDay[todayDayKey] || [];
   }, [hearingsByDay, todayDayKey]);
 
+  // Extra non-Surat/non-Ahmedabad court locations (if uploaded in Excel)
+  const extraCourtLocations = useMemo(() => {
+    const locs = new Set<string>();
+    allHearings.forEach((h) => {
+      if (
+        h.sheetKey !== 'HC CASE' &&
+        h.courtLocation &&
+        !h.courtLocation.includes('સુરત') &&
+        !h.courtLocation.includes('અમદાવાદ')
+      ) {
+        locs.add(h.courtLocation);
+      }
+    });
+    return Array.from(locs);
+  }, [allHearings]);
+
+  // Helper label for active date range
+  const getRangeDisplayLabel = (range: typeof dateRangeFilter) => {
+    switch (range) {
+      case '7days':
+        return 'આજથી આવનાર ૭ દિવસના કેસો (7 Days)';
+      case '15days':
+        return 'આજથી આવનાર ૧૫ દિવસના કેસો (15 Days)';
+      case '1month':
+        return 'આજથી આવનાર ૧ મહિનાના કેસો (1 Month)';
+      case '3months':
+        return 'આજથી આવનાર ૩ મહિનાના કેસો (3 Months)';
+      case 'all':
+        return 'તમામ સુનાવણીઓની યાદી';
+      default:
+        return '';
+    }
+  };
+
   // Filtered hearings for the list view
   const activeHearings = useMemo(() => {
+    const todayStart = new Date(todayYear, todayMonth, todayDate, 0, 0, 0, 0);
+    let rangeEnd: Date | null = null;
+
+    if (dateRangeFilter === '7days') {
+      rangeEnd = new Date(todayYear, todayMonth, todayDate + 7, 23, 59, 59, 999);
+    } else if (dateRangeFilter === '15days') {
+      rangeEnd = new Date(todayYear, todayMonth, todayDate + 15, 23, 59, 59, 999);
+    } else if (dateRangeFilter === '1month') {
+      rangeEnd = new Date(todayYear, todayMonth + 1, todayDate, 23, 59, 59, 999);
+    } else if (dateRangeFilter === '3months') {
+      rangeEnd = new Date(todayYear, todayMonth + 3, todayDate, 23, 59, 59, 999);
+    }
+
     return allHearings.filter((h) => {
-      if (selectedDayKey && h.dayKey !== selectedDayKey) return false;
-      if (courtFilter !== 'all' && h.sheetKey !== courtFilter) return false;
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const matches = 
-          h.caseNo.toLowerCase().includes(q) ||
-          h.advocate.toLowerCase().includes(q) ||
-          h.applicant.toLowerCase().includes(q) ||
-          h.summary.toLowerCase().includes(q) ||
-          h.rawDate.toLowerCase().includes(q);
-        if (!matches) return false;
+      if (dateRangeFilter === 'selected') {
+        if (selectedDayKey && h.dayKey !== selectedDayKey) return false;
+      } else if (dateRangeFilter !== 'all' && rangeEnd) {
+        if (!h.parsedDate) return false;
+        const t = h.parsedDate.getTime();
+        if (t < todayStart.getTime() || t > rangeEnd.getTime()) return false;
       }
+
+      if (courtFilter !== 'all') {
+        if (courtFilter === 'HC CASE' || courtFilter === 'LABOUR CASE' || courtFilter === 'IT CASE') {
+          if (h.sheetKey !== courtFilter) return false;
+        } else if (courtFilter === 'SURAT') {
+          if (h.sheetKey === 'HC CASE' || !h.courtLocation.includes('સુરત')) return false;
+        } else if (courtFilter === 'AHMEDABAD') {
+          if (h.sheetKey === 'HC CASE' || !h.courtLocation.includes('અમદાવાદ')) return false;
+        } else {
+          if (h.courtLocation !== courtFilter) return false;
+        }
+      }
+
       return true;
     });
-  }, [allHearings, selectedDayKey, courtFilter, searchQuery]);
+  }, [allHearings, selectedDayKey, dateRangeFilter, courtFilter, todayYear, todayMonth, todayDate]);
 
   // Month navigation handlers
   const handlePrevMonth = () => {
@@ -349,11 +399,18 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
     setIsMsgModalOpen(true);
   };
 
+  const getBoardDateLabel = () => {
+    if (dateRangeFilter !== 'selected') {
+      return getRangeDisplayLabel(dateRangeFilter);
+    }
+    return selectedDayKey === todayDayKey
+      ? todayFormattedGujarati
+      : (activeHearings[0]?.rawDate || selectedDayKey || todayShortDate);
+  };
+
   const handleQuickSendWhatsAppBoard = () => {
     const phone = localStorage.getItem('gsrtc_officer_mobile_number') || '';
-    const dateLabel = selectedDayKey === todayDayKey 
-      ? todayFormattedGujarati 
-      : (activeHearings[0]?.rawDate || selectedDayKey || todayShortDate);
+    const dateLabel = getBoardDateLabel();
     const text = encodeURIComponent(formatBoardMessage(activeHearings, dateLabel));
     let url = `https://api.whatsapp.com/send?text=${text}`;
     if (phone.trim()) {
@@ -366,9 +423,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
 
   const handleQuickSendSMSBoard = () => {
     const phone = localStorage.getItem('gsrtc_officer_mobile_number') || '';
-    const dateLabel = selectedDayKey === todayDayKey 
-      ? todayFormattedGujarati 
-      : (activeHearings[0]?.rawDate || selectedDayKey || todayShortDate);
+    const dateLabel = getBoardDateLabel();
     const text = encodeURIComponent(formatBoardMessage(activeHearings, dateLabel));
     const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
     const url = cleanPhone ? `sms:${cleanPhone}?body=${text}` : `sms:?body=${text}`;
@@ -407,10 +462,11 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 setCurrentMonth(todayMonth);
                 setCurrentYear(todayYear);
                 setSelectedDayKey(todayDayKey);
+                setDateRangeFilter('selected');
               }}
               style={{
-                backgroundColor: selectedDayKey === todayDayKey ? '#22c55e' : '#ffffff',
-                color: selectedDayKey === todayDayKey ? '#ffffff' : '#065f46',
+                backgroundColor: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#22c55e' : '#ffffff',
+                color: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#ffffff' : '#065f46',
                 border: '2px solid #22c55e'
               }}
               className="px-3.5 py-2 rounded-xl text-xs font-black transition-all shadow-md hover:scale-105 active:scale-95 flex items-center gap-1.5 cursor-pointer"
@@ -425,10 +481,13 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setSelectedDayKey(null)}
+              onClick={() => {
+                setSelectedDayKey(null);
+                setDateRangeFilter('all');
+              }}
               style={{
-                backgroundColor: !selectedDayKey ? '#ffffff' : 'rgba(255,255,255,0.2)',
-                color: !selectedDayKey ? '#1e3a8a' : '#ffffff',
+                backgroundColor: dateRangeFilter === 'all' ? '#ffffff' : 'rgba(255,255,255,0.2)',
+                color: dateRangeFilter === 'all' ? '#1e3a8a' : '#ffffff',
                 border: '2px solid rgba(255,255,255,0.4)'
               }}
               className="px-3.5 py-2 rounded-xl text-xs font-black transition-all shadow-md hover:scale-105 active:scale-95 cursor-pointer"
@@ -524,10 +583,11 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                     setCurrentMonth(todayMonth);
                     setCurrentYear(todayYear);
                     setSelectedDayKey(todayDayKey);
+                    setDateRangeFilter('selected');
                   }}
                   style={{
-                    backgroundColor: currentMonth === todayMonth && currentYear === todayYear && selectedDayKey === todayDayKey ? '#059669' : '#ecfdf5',
-                    color: currentMonth === todayMonth && currentYear === todayYear && selectedDayKey === todayDayKey ? '#ffffff' : '#047857',
+                    backgroundColor: currentMonth === todayMonth && currentYear === todayYear && dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#059669' : '#ecfdf5',
+                    color: currentMonth === todayMonth && currentYear === todayYear && dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#ffffff' : '#047857',
                     border: '1.5px solid #10b981'
                   }}
                   className="px-2.5 py-1.5 rounded-xl text-xs font-black shadow-2xs hover:scale-105 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
@@ -572,7 +632,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                   return <div key={idx} className="h-12 sm:h-14" />;
                 }
 
-                const isSelected = selectedDayKey === day.dayKey;
+                const isSelected = dateRangeFilter === 'selected' && selectedDayKey === day.dayKey;
                 const hasHearings = day.count > 0;
                 const isToday = day.isToday;
 
@@ -580,7 +640,10 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setSelectedDayKey(day.dayKey)}
+                    onClick={() => {
+                      setSelectedDayKey(day.dayKey);
+                      setDateRangeFilter('selected');
+                    }}
                     style={{
                       backgroundColor: isSelected
                         ? (isToday ? '#0f766e' : '#1d4ed8')
@@ -672,10 +735,11 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                     setCurrentMonth(todayMonth);
                     setCurrentYear(todayYear);
                     setSelectedDayKey(todayDayKey);
+                    setDateRangeFilter('selected');
                   }}
                   style={{
-                    backgroundColor: selectedDayKey === todayDayKey ? '#059669' : '#dcfce7',
-                    color: selectedDayKey === todayDayKey ? '#ffffff' : '#14532d',
+                    backgroundColor: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#059669' : '#dcfce7',
+                    color: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#ffffff' : '#14532d',
                     border: '1.5px solid #16a34a'
                   }}
                   className="px-2.5 py-1 rounded-lg text-xs font-black transition-all shadow-2xs hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1"
@@ -693,6 +757,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                     setCurrentMonth(9); // October
                     setCurrentYear(2026);
                     setSelectedDayKey('2026-10-20');
+                    setDateRangeFilter('selected');
                   }}
                   className="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-900 hover:bg-orange-200 cursor-pointer"
                 >
@@ -704,6 +769,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                     setCurrentMonth(9);
                     setCurrentYear(2026);
                     setSelectedDayKey('2026-10-23');
+                    setDateRangeFilter('selected');
                   }}
                   className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 hover:bg-blue-200 cursor-pointer"
                 >
@@ -729,12 +795,15 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 .map((dayKey) => {
                   const items = hearingsByDay[dayKey];
                   const first = items[0];
-                  const isSel = selectedDayKey === dayKey;
+                  const isSel = dateRangeFilter === 'selected' && selectedDayKey === dayKey;
 
                   return (
                     <div
                       key={dayKey}
-                      onClick={() => setSelectedDayKey(dayKey)}
+                      onClick={() => {
+                        setSelectedDayKey(dayKey);
+                        setDateRangeFilter('selected');
+                      }}
                       style={{
                         backgroundColor: isSel ? '#eff6ff' : '#f8fafc',
                         border: isSel ? '2px solid #3b82f6' : '1.5px solid #e2e8f0'
@@ -790,20 +859,26 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-base sm:text-lg font-black tracking-tight text-white">
-                      {selectedDayKey === todayDayKey
+                      {dateRangeFilter !== 'selected'
+                        ? `📅 ${getRangeDisplayLabel(dateRangeFilter)}`
+                        : selectedDayKey === todayDayKey
                         ? `📍 આજની તારીખનું કોર્ટ બોર્ડ (${todayShortDate})`
                         : selectedDayKey 
                         ? `તા. ${allHearings.find(h => h.dayKey === selectedDayKey)?.rawDate || selectedDayKey} ના રોજનું કોર્ટ બોર્ડ` 
                         : 'તમામ સુનાવણીઓની યાદી'}
                     </h3>
-                    {selectedDayKey === todayDayKey && (
+                    {dateRangeFilter === 'selected' && selectedDayKey === todayDayKey && (
                       <span style={{ backgroundColor: '#22c55e', color: '#ffffff' }} className="text-[10px] font-black px-2 py-0.5 rounded-full uppercase shadow-xs">
                         આજનું લાઈવ બોર્ડ
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-blue-100 font-semibold mt-0.5">
-                    {selectedDayKey === todayDayKey ? todayFormattedGujarati : 'કોર્ટમાં હાજરી આપવા માટેની સંપૂર્ણ દૈનિક યાદી'}
+                    {dateRangeFilter !== 'selected'
+                      ? `આજની તારીખ (${todayShortDate}) થી પસંદ કરેલ સમયગાળા મુજબના કેસો`
+                      : selectedDayKey === todayDayKey
+                      ? todayFormattedGujarati
+                      : 'કોર્ટમાં હાજરી આપવા માટેની સંપૂર્ણ દૈનિક યાદી'}
                   </p>
                 </div>
               </div>
@@ -857,13 +932,14 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                   </div>
                 )}
 
-                {selectedDayKey !== todayDayKey && (
+                {(dateRangeFilter !== 'selected' || selectedDayKey !== todayDayKey) && (
                   <button
                     type="button"
                     onClick={() => {
                       setCurrentMonth(todayMonth);
                       setCurrentYear(todayYear);
                       setSelectedDayKey(todayDayKey);
+                      setDateRangeFilter('selected');
                     }}
                     style={{ backgroundColor: '#22c55e', color: '#ffffff' }}
                     className="px-3 py-1.5 rounded-xl text-xs font-black shadow-md hover:bg-emerald-600 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
@@ -880,34 +956,71 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
               </div>
             </div>
 
-            {/* Quick Filter & Search Bar for Cause List */}
+            {/* Date Range Dropdown (7d / 15d / 1m / 3m) & Court Location Dropdown */}
             <div 
               style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}
-              className="p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+              className="p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"
             >
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="કેસ નં, એડવોકેટ કે પાર્ટી શોધો..."
-                  style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1' }}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500"
-                />
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-black text-slate-600 flex items-center gap-1">
+                  <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />
+                  <span>આજની તારીખથી મુદત સમયગાળો પસંદ કરો:</span>
+                </label>
+                <select
+                  value={dateRangeFilter}
+                  onChange={(e) => {
+                    const val = e.target.value as 'selected' | '7days' | '15days' | '1month' | '3months' | 'all';
+                    setDateRangeFilter(val);
+                    if (val === 'selected') {
+                      setSelectedDayKey(todayDayKey);
+                    } else {
+                      setSelectedDayKey(null);
+                    }
+                  }}
+                  style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd' }}
+                  className="w-full px-3 py-2 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                >
+                  <option value="selected">📍 આજની તારીખ / પસંદ કરેલ તારીખ ({todayShortDate})</option>
+                  <option value="7days">📅 આજથી આવનાર ૭ દિવસના કેસ (7 Days)</option>
+                  <option value="15days">📅 આજથી આવનાર ૧૫ દિવસના કેસ (15 Days)</option>
+                  <option value="1month">🗓️ આજથી આવનાર ૧ મહિનાના કેસ (1 Month)</option>
+                  <option value="3months">🗓️ આજથી આવનાર ૩ મહિનાના કેસ (3 Months)</option>
+                  <option value="all">📋 તમામ મુદતો (All Cases)</option>
+                </select>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-black text-slate-600 flex items-center gap-1">
+                  <Landmark className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>કોર્ટ પસંદ કરો (High Court / Surat / Ahmedabad):</span>
+                </label>
                 <select
                   value={courtFilter}
-                  onChange={(e) => setCourtFilter(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCourtFilter(val);
+                    if (
+                      val !== 'all' &&
+                      dateRangeFilter === 'selected' &&
+                      selectedDayKey === todayDayKey &&
+                      todayHearings.length === 0
+                    ) {
+                      setDateRangeFilter('all');
+                      setSelectedDayKey(null);
+                    }
+                  }}
                   style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1' }}
-                  className="px-2.5 py-1.5 rounded-xl font-bold text-slate-700 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
-                  <option value="all">તમામ કોર્ટ</option>
-                  <option value="HC CASE">હાઈકોર્ટ (HC)</option>
-                  <option value="LABOUR CASE">લેબર કોર્ટ</option>
-                  <option value="IT CASE">ઔદ્યોગિક (IT)</option>
+                  <option value="all">તમામ કોર્ટ (All Courts)</option>
+                  <option value="HC CASE">🏛️ હાઈકોર્ટ (High Court)</option>
+                  <option value="SURAT">⚖️ સુરત કોર્ટ (Surat Labour / IT)</option>
+                  <option value="AHMEDABAD">⚖️ અમદાવાદ કોર્ટ (Ahmedabad Labour / IT)</option>
+                  <option value="LABOUR CASE">📋 તમામ લેબર કોર્ટ (Labour Court)</option>
+                  <option value="IT CASE">📋 તમામ ઔદ્યોગિક કોર્ટ (IT Court)</option>
+                  {extraCourtLocations.map((loc) => (
+                    <option key={loc} value={loc}>📍 {loc} કોર્ટ</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -918,19 +1031,29 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 <div className="p-8 sm:p-10 text-center text-slate-500 bg-amber-50/50 rounded-2xl border-2 border-dashed border-amber-300 space-y-2.5">
                   <CalendarIcon className="w-12 h-12 mx-auto text-amber-500" />
                   <p className="text-base font-black text-slate-800">
-                    {selectedDayKey === todayDayKey
+                    {dateRangeFilter !== 'selected'
+                      ? `${getRangeDisplayLabel(dateRangeFilter)} માં કોઈ કેસ મળ્યો નથી`
+                      : selectedDayKey === todayDayKey
                       ? `આજે (${todayFormattedGujarati}) કોઈ કેસની સુનાવણી નથી`
                       : 'પસંદ કરેલ તારીખે કોઈ મુદત નથી'}
                   </p>
                   <p className="text-xs text-slate-600 font-medium">
-                    {selectedDayKey === todayDayKey
-                      ? 'આગામી તારીખની મુદતો જોવા માટે ડાબી બાજુ કેલેન્ડરમાં હાઇલાઇટ થયેલી તારીખ પર ક્લિક કરો અથવા "બધી મુદતો" બટન દબાવો.'
-                      : 'ડાબી બાજુના કેલેન્ડરમાં હાઇલાઇટ થયેલી તારીખ પર ક્લિક કરો અથવા "બધી મુદતો" બટન દબાવો.'}
+                    ઉપરના ડ્રોપડાઉનમાંથી આવનાર ૭ દિવસ, ૧૫ દિવસ, ૧ મહિનો અથવા ૩ મહિના પસંદ કરો અથવા ડાબી બાજુ કેલેન્ડરમાં તારીખ પસંદ કરો.
                   </p>
                   <div className="pt-2 flex justify-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => setSelectedDayKey(null)}
+                      onClick={() => setDateRangeFilter('1month')}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer"
+                    >
+                      આવનાર ૧ મહિનાના કેસો જુઓ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDayKey(null);
+                        setDateRangeFilter('all');
+                      }}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer"
                     >
                       તમામ મુદતો જુઓ ({allHearings.length})
@@ -1088,8 +1211,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
       <HearingMessageModal
         isOpen={isMsgModalOpen}
         onClose={() => setIsMsgModalOpen(false)}
-        dateStr={selectedDayKey === todayDayKey ? todayShortDate : (activeHearings[0]?.rawDate || selectedDayKey || todayShortDate)}
-        fullDateGujarati={selectedDayKey === todayDayKey ? todayFormattedGujarati : undefined}
+        dateStr={getBoardDateLabel()}
+        fullDateGujarati={dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? todayFormattedGujarati : undefined}
         hearings={activeHearings}
         initialCaseIndex={msgModalCaseIdx}
       />
