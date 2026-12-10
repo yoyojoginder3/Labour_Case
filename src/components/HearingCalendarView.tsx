@@ -239,8 +239,61 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
     });
   }, [data]);
 
-  // Map of hearings grouped by dayKey ("YYYY-MM-DD")
-  const hearingsByDay = useMemo(() => {
+  // Helper to match a hearing item against a court filter value
+  const matchesCourtFilter = (h: HearingItem, filterVal: string): boolean => {
+    if (filterVal === 'all') return true;
+    if (filterVal === 'HC CASE' || filterVal === 'LABOUR CASE' || filterVal === 'IT CASE') {
+      return h.sheetKey === filterVal;
+    }
+    if (filterVal === 'SURAT') {
+      return h.sheetKey !== 'HC CASE' && h.courtLocation.includes('સુરત');
+    }
+    if (filterVal === 'AHMEDABAD') {
+      return h.sheetKey !== 'HC CASE' && h.courtLocation.includes('અમદાવાદ');
+    }
+    return h.courtLocation === filterVal;
+  };
+
+  // Hearings filtered by selected court (used by Calendar, Timeline, and Cause List)
+  const courtFilteredHearings = useMemo(() => {
+    if (courtFilter === 'all') return allHearings;
+    return allHearings.filter((h) => matchesCourtFilter(h, courtFilter));
+  }, [allHearings, courtFilter]);
+
+  // Unified court filter change handler: auto-navigates calendar month if current month has 0 hearings for chosen court
+  const handleCourtFilterChange = (val: string) => {
+    setCourtFilter(val);
+    const matching = val === 'all' ? allHearings : allHearings.filter((h) => matchesCourtFilter(h, val));
+
+    const hasInCurrentMonth = matching.some(
+      (h) =>
+        h.parsedDate &&
+        h.parsedDate.getMonth() === currentMonth &&
+        h.parsedDate.getFullYear() === currentYear
+    );
+
+    if (!hasInCurrentMonth && matching.length > 0) {
+      const todayStartMs = new Date(todayYear, todayMonth, todayDate, 0, 0, 0, 0).getTime();
+      const withDates = matching.filter((h) => h.parsedDate !== null);
+      if (withDates.length > 0) {
+        const upcoming = withDates.find((h) => h.parsedDate!.getTime() >= todayStartMs);
+        const target = upcoming || withDates[withDates.length - 1];
+        setCurrentMonth(target.parsedDate!.getMonth());
+        setCurrentYear(target.parsedDate!.getFullYear());
+      }
+    }
+
+    if (dateRangeFilter === 'selected' && selectedDayKey) {
+      const hasOnSelectedDay = matching.some((h) => h.dayKey === selectedDayKey);
+      if (!hasOnSelectedDay) {
+        setDateRangeFilter('all');
+        setSelectedDayKey(null);
+      }
+    }
+  };
+
+  // Map of hearings grouped by dayKey ("YYYY-MM-DD") for all hearings
+  const allHearingsByDay = useMemo(() => {
     const map: Record<string, HearingItem[]> = {};
     for (const h of allHearings) {
       if (!h.dayKey) continue;
@@ -249,6 +302,17 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
     }
     return map;
   }, [allHearings]);
+
+  // Map of hearings grouped by dayKey ("YYYY-MM-DD") filtered by selected court for Calendar & Timeline
+  const hearingsByDay = useMemo(() => {
+    const map: Record<string, HearingItem[]> = {};
+    for (const h of courtFilteredHearings) {
+      if (!h.dayKey) continue;
+      if (!map[h.dayKey]) map[h.dayKey] = [];
+      map[h.dayKey].push(h);
+    }
+    return map;
+  }, [courtFilteredHearings]);
 
   // Calendar matrix calculations for current month
   const calendarDays = useMemo(() => {
@@ -281,8 +345,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
 
   // Hearings specifically on today's date
   const todayHearings = useMemo(() => {
-    return hearingsByDay[todayDayKey] || [];
-  }, [hearingsByDay, todayDayKey]);
+    return allHearingsByDay[todayDayKey] || [];
+  }, [allHearingsByDay, todayDayKey]);
 
   // Extra non-Surat/non-Ahmedabad court locations (if uploaded in Excel)
   const extraCourtLocations = useMemo(() => {
@@ -342,16 +406,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
         if (t < todayStart.getTime() || t > rangeEnd.getTime()) return false;
       }
 
-      if (courtFilter !== 'all') {
-        if (courtFilter === 'HC CASE' || courtFilter === 'LABOUR CASE' || courtFilter === 'IT CASE') {
-          if (h.sheetKey !== courtFilter) return false;
-        } else if (courtFilter === 'SURAT') {
-          if (h.sheetKey === 'HC CASE' || !h.courtLocation.includes('સુરત')) return false;
-        } else if (courtFilter === 'AHMEDABAD') {
-          if (h.sheetKey === 'HC CASE' || !h.courtLocation.includes('અમદાવાદ')) return false;
-        } else {
-          if (h.courtLocation !== courtFilter) return false;
-        }
+      if (!matchesCourtFilter(h, courtFilter)) {
+        return false;
       }
 
       return true;
@@ -562,6 +618,38 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
             style={{ backgroundColor: '#ffffff', border: '2px solid #cbd5e1' }}
             className="rounded-3xl p-4 sm:p-5 shadow-lg overflow-hidden"
           >
+            {/* Top Court Filter Dropdown for Calendar */}
+            <div 
+              style={{ backgroundColor: '#eff6ff', border: '1.5px solid #bfdbfe' }}
+              className="mb-3.5 p-2.5 rounded-2xl flex flex-col gap-1.5"
+            >
+              <label className="text-[11px] font-black text-blue-950 flex items-center justify-between gap-1">
+                <span className="flex items-center gap-1.5">
+                  <Landmark className="w-3.5 h-3.5 text-blue-700" />
+                  <span>કોર્ટ મુજબ કેલેન્ડર ફિલ્ટર (Court Filter):</span>
+                </span>
+                <span className="bg-blue-700 text-white px-2 py-0.5 rounded-full text-[10px] font-mono">
+                  {courtFilteredHearings.length} કેસો
+                </span>
+              </label>
+              <select
+                value={courtFilter}
+                onChange={(e) => handleCourtFilterChange(e.target.value)}
+                style={{ backgroundColor: '#ffffff', border: '1.5px solid #93c5fd' }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-2xs"
+              >
+                <option value="all">તમામ કોર્ટ (All Courts)</option>
+                <option value="HC CASE">🏛️ હાઈકોર્ટ (High Court)</option>
+                <option value="LABOUR CASE">⚖️ લેબર કોર્ટ (Labour Court)</option>
+                <option value="IT CASE">⚖️ આઈટી કોર્ટ / ઔદ્યોગિક અદાલત (IT Court)</option>
+                <option value="SURAT">📍 સુરત કોર્ટ (Surat Labour / IT)</option>
+                <option value="AHMEDABAD">📍 અમદાવાદ કોર્ટ (Ahmedabad Labour / IT)</option>
+                {extraCourtLocations.map((loc) => (
+                  <option key={loc} value={loc}>📍 {loc} કોર્ટ</option>
+                ))}
+              </select>
+            </div>
+
             {/* Calendar Month & Controls */}
             <div className="flex items-center justify-between pb-3.5 border-b-2 border-slate-100 gap-2">
               <div className="flex items-center gap-2">
@@ -572,7 +660,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                   style={{ backgroundColor: '#dbeafe', color: '#1e40af' }}
                   className="text-[11px] font-black px-2.5 py-0.5 rounded-full font-mono"
                 >
-                  {allHearings.filter(h => h.parsedDate && h.parsedDate.getMonth() === currentMonth && h.parsedDate.getFullYear() === currentYear).length} મુદત
+                  {courtFilteredHearings.filter(h => h.parsedDate && h.parsedDate.getMonth() === currentMonth && h.parsedDate.getFullYear() === currentYear).length} મુદત
                 </span>
               </div>
 
@@ -708,75 +796,6 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 );
               })}
             </div>
-
-            {/* Color Legend */}
-            <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-md bg-emerald-100 border-2 border-emerald-500 inline-block" />
-                <span>આજની તારીખ (Today)</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-md bg-amber-100 border-2 border-amber-500 inline-block" />
-                <span>મુદત કેસો (Hearings)</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-md bg-blue-600 border border-blue-800 inline-block" />
-                <span>પસંદ કરેલ (Selected)</span>
-              </div>
-            </div>
-
-            {/* Quick Presets Strip */}
-            <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5 text-xs font-bold">
-              <span className="text-slate-500">ઝડપી તારીખ:</span>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentMonth(todayMonth);
-                    setCurrentYear(todayYear);
-                    setSelectedDayKey(todayDayKey);
-                    setDateRangeFilter('selected');
-                  }}
-                  style={{
-                    backgroundColor: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#059669' : '#dcfce7',
-                    color: dateRangeFilter === 'selected' && selectedDayKey === todayDayKey ? '#ffffff' : '#14532d',
-                    border: '1.5px solid #16a34a'
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-xs font-black transition-all shadow-2xs hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1"
-                >
-                  <span>📍 આજે ({todayShortDate})</span>
-                  {todayHearings.length > 0 && (
-                    <span className="bg-emerald-700 text-white px-1.5 rounded-full text-[10px]">
-                      {todayHearings.length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentMonth(9); // October
-                    setCurrentYear(2026);
-                    setSelectedDayKey('2026-10-20');
-                    setDateRangeFilter('selected');
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-900 hover:bg-orange-200 cursor-pointer"
-                >
-                  ૨૦/૧૦ (2)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentMonth(9);
-                    setCurrentYear(2026);
-                    setSelectedDayKey('2026-10-23');
-                    setDateRangeFilter('selected');
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 hover:bg-blue-200 cursor-pointer"
-                >
-                  ૨૩/૧૦ (2)
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Chronological Upcoming Timeline Cards */}
@@ -803,6 +822,10 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                       onClick={() => {
                         setSelectedDayKey(dayKey);
                         setDateRangeFilter('selected');
+                        if (first.parsedDate) {
+                          setCurrentMonth(first.parsedDate.getMonth());
+                          setCurrentYear(first.parsedDate.getFullYear());
+                        }
                       }}
                       style={{
                         backgroundColor: isSel ? '#eff6ff' : '#f8fafc',
@@ -996,19 +1019,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 </label>
                 <select
                   value={courtFilter}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCourtFilter(val);
-                    if (
-                      val !== 'all' &&
-                      dateRangeFilter === 'selected' &&
-                      selectedDayKey === todayDayKey &&
-                      todayHearings.length === 0
-                    ) {
-                      setDateRangeFilter('all');
-                      setSelectedDayKey(null);
-                    }
-                  }}
+                  onChange={(e) => handleCourtFilterChange(e.target.value)}
                   style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1' }}
                   className="w-full px-3 py-2 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
