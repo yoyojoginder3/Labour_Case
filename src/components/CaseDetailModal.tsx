@@ -310,7 +310,25 @@ PF નં.: ${profileData.pfNo || '-'}
                       {header}
                     </label>
                     {isEditing ? (
-                      (header.includes('તારીખ') || header.includes('date')) && !header.includes('સ્ટેટસ') && !header.includes('પરિસ્થિતી') && !header.includes('પેપર્સ') ? (
+                      (sheetKey !== 'HC CASE' && header.trim() === 'લેબરકોર્ટ') ? (
+                        <select
+                          value={(val || '').includes('અમદાવાદ') ? 'અમદાવાદ' : 'સુરત'}
+                          onChange={(e) => handleFieldChange(idx, e.target.value)}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                            border: '2px solid #2563eb'
+                          }}
+                          className="w-full text-xs sm:text-sm p-2.5 rounded-xl font-bold text-slate-950 focus:ring-4 focus:ring-blue-500/20 focus:border-blue-600 outline-none cursor-pointer"
+                        >
+                          <option value="સુરત">
+                            {sheetKey === 'LABOUR CASE' ? '⚖️ લેબર કોર્ટ સુરત (Labour Court Surat)' : '⚖️ આઈટી કોર્ટ સુરત (IT Court Surat)'}
+                          </option>
+                          <option value="અમદાવાદ">
+                            {sheetKey === 'LABOUR CASE' ? '⚖️ લેબર કોર્ટ અમદાવાદ (Labour Court Ahmedabad)' : '⚖️ આઈટી કોર્ટ અમદાવાદ (IT Court Ahmedabad)'}
+                          </option>
+                        </select>
+                      ) : (header.includes('તારીખ') || header.includes('date')) && !header.includes('સ્ટેટસ') && !header.includes('પરિસ્થિતી') && !header.includes('પેપર્સ') ? (
                         <DatePickerField
                           value={val}
                           onChange={(d) => handleFieldChange(idx, d)}

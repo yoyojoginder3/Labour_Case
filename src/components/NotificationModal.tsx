@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { SheetDataMap, SheetKey } from '../types/case';
-import { extractDateFromStatus, getStatusCategory } from '../data/initialData';
+import { extractDateFromStatus, getStatusCategory, getFiveCourtDisplayLabel } from '../data/initialData';
 import { 
   Bell, 
   X, 
@@ -149,7 +149,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
           caseNo: row[caseNoCol] || row[1] || 'SCA',
           advocate: (row[advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[applicantCol] || '',
-          court: isHC ? 'હાઈકોર્ટ (HC)' : `${sheetKey === 'LABOUR CASE' ? 'લેબર કોર્ટ' : 'ઔદ્યોગિક IT'} (${row[courtCol!] || 'સુરત'})`,
+          court: getFiveCourtDisplayLabel(sheetKey, courtCol !== undefined ? row[courtCol] : undefined),
           summary: row[summaryCol] || '',
           status,
           rawDate: dateStr,

@@ -1,11 +1,11 @@
 import { Search, X, LayoutGrid, TableProperties, RotateCcw, Filter, Sparkles, Check, FileSpreadsheet, UserCheck } from 'lucide-react';
 import { CaseFilter } from '../types/case';
+import { FIVE_COURT_OPTIONS } from '../data/initialData';
 
 interface FiltersBarProps {
   filter: CaseFilter;
   onFilterChange: (newFilter: CaseFilter) => void;
   advocateOptions: string[];
-  courtOptions?: string[];
   viewMode: 'table' | 'cards';
   onViewModeChange: (mode: 'table' | 'cards') => void;
   filteredCount: number;
@@ -19,7 +19,6 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
   filter,
   onFilterChange,
   advocateOptions,
-  courtOptions,
   viewMode,
   onViewModeChange,
   filteredCount,
@@ -212,7 +211,20 @@ export const FiltersBar: React.FC<FiltersBarProps> = ({
             ))}
           </select>
 
-
+          {/* Canonical 5-Court Dropdown */}
+          <select
+            value={filter.court}
+            onChange={(e) => onFilterChange({ ...filter, court: e.target.value })}
+            style={{ backgroundColor: '#ecfeff', border: '1.5px solid #22d3ee', color: '#155e75' }}
+            className="px-3 py-1.5 rounded-xl font-bold focus:ring-2 focus:ring-cyan-500 cursor-pointer shadow-2xs"
+          >
+            <option value="">🏛️ તમામ કોર્ટ (All Courts)</option>
+            {FIVE_COURT_OPTIONS.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
 
           {/* Status Type Dropdown */}
           <select

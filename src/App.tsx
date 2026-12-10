@@ -17,7 +17,9 @@ import {
   extractInitialProfileFromRow,
   getPetitionerType,
   extractRowPetitionerType,
-  isBadOrTruncatedOffense
+  isBadOrTruncatedOffense,
+  matchesFiveCourt,
+  getFiveCourtDisplayLabel
 } from './data/initialData';
 import { Header } from './components/Header';
 import { FiltersBar } from './components/FiltersBar';
@@ -261,10 +263,9 @@ export default function App() {
     };
   }, [data]);
 
-  // Extract advocate and court options dynamically without duplicates or headers
-  const { advocateOptions, courtOptions } = useMemo(() => {
+  // Extract advocate options dynamically without duplicates or headers
+  const { advocateOptions } = useMemo(() => {
     const advocatesMap = new Map<string, string>(); // lowercase key -> single standardized display name
-    const courtsMap = new Map<string, string>();
 
     const extract = (sheetKey: SheetKey) => {
       const rows = data[sheetKey] || [];
@@ -279,17 +280,6 @@ export default function App() {
         if (cleanAdv && !advocatesMap.has(lowerKey)) {
           advocatesMap.set(lowerKey, cleanAdv);
         }
-
-        if (cols.courtCol >= 0 && row[cols.courtCol]) {
-          const rawCourt = row[cols.courtCol] || '';
-          const cleanCourt = rawCourt.replace(/\s+/g, ' ').trim();
-          if (cleanCourt && cleanCourt !== '-' && !cleanCourt.includes('લેબરકોર્ટ') && !cleanCourt.includes('કોર્ટ')) {
-            const courtKey = cleanCourt.toLowerCase();
-            if (!courtsMap.has(courtKey)) {
-              courtsMap.set(courtKey, cleanCourt);
-            }
-          }
-        }
       }
     };
 
@@ -298,8 +288,7 @@ export default function App() {
     extract('IT CASE');
 
     return {
-      advocateOptions: Array.from(advocatesMap.values()).sort((a, b) => a.localeCompare(b, 'gu')),
-      courtOptions: Array.from(courtsMap.values()).sort((a, b) => a.localeCompare(b, 'gu'))
+      advocateOptions: Array.from(advocatesMap.values()).sort((a, b) => a.localeCompare(b, 'gu'))
     };
   }, [data]);
 
@@ -366,8 +355,8 @@ export default function App() {
           }
 
           if (filter.court) {
-            const court = isHC ? 'અમદાવાદ' : (cols.courtCol >= 0 ? (row[cols.courtCol] || 'સુરત') : 'સુરત').trim();
-            if (court !== filter.court) continue;
+            const rawCourtLoc = isHC ? 'અમદાવાદ' : (cols.courtCol >= 0 ? (row[cols.courtCol] || 'સુરત') : 'સુરત');
+            if (!matchesFiveCourt(sKey, rawCourtLoc, filter.court)) continue;
           }
 
           if (filter.statusType) {
@@ -428,9 +417,9 @@ export default function App() {
         if (cleanAdv !== filter.advocate) continue;
       }
 
-      if (filter.court && cols.courtCol >= 0) {
-        const court = (row[cols.courtCol] || '').trim();
-        if (court !== filter.court) continue;
+      if (filter.court) {
+        const rawCourtLoc = isHC ? 'અમદાવાદ' : (cols.courtCol >= 0 ? (row[cols.courtCol] || 'સુરત') : 'સુરત');
+        if (!matchesFiveCourt(activeSheet, rawCourtLoc, filter.court)) continue;
       }
 
       if (filter.statusType) {
@@ -633,13 +622,15 @@ export default function App() {
     const applicant = (rowToArchive[cols.empCol] || '').trim();
     const summary = (rowToArchive[cols.summaryCol] || '').trim();
     const decisionInfo = (rowToArchive[cols.statusCol] || rowToArchive[rowToArchive.length - 1] || 'નિકાલ થયેલ / Disposed').trim();
+    const courtLoc = cols.courtCol >= 0 ? (rowToArchive[cols.courtCol] || 'સુરત').trim() : 'અમદાવાદ';
+    const archiveCourtLabel = getFiveCourtDisplayLabel(sourceSheet, courtLoc);
 
     setData((prev) => {
       // 1. Add to DISPOSED ARCHIVE
       const archiveSheet = prev['DISPOSED ARCHIVE'] ? [...prev['DISPOSED ARCHIVE']] : [];
       const newArchiveRow = [
         '1',
-        sourceSheet,
+        archiveCourtLabel,
         caseNo,
         advocate,
         applicant,
@@ -679,7 +670,14 @@ export default function App() {
     const archiveRow = data['DISPOSED ARCHIVE']?.[archiveIndex];
     if (!archiveRow) return;
 
-    const targetSheet = (archiveRow[1] as SheetKey) || 'HC CASE';
+    const rawCourt = (archiveRow[1] || '').trim();
+    let targetSheet: SheetKey = 'HC CASE';
+    if (rawCourt.includes('LABOUR') || rawCourt.includes('લેબર')) {
+      targetSheet = 'LABOUR CASE';
+    } else if (rawCourt.includes('IT') || rawCourt.includes('આઈટી') || rawCourt.includes('ઔદ્યોગિક')) {
+      targetSheet = 'IT CASE';
+    }
+    const restoredLocation = rawCourt.includes('અમદાવાદ') ? 'અમદાવાદ' : 'સુરત';
     const caseNo = archiveRow[2] || '';
 
     setData((prev) => {
@@ -696,7 +694,7 @@ export default function App() {
       if (targetSheet === 'HC CASE') {
         restoredRow = ['1', '', '', caseNo, archiveRow[3], archiveRow[4], archiveRow[5], '', '', '', archiveRow[6]];
       } else {
-        restoredRow = ['1', caseNo, 'સુરત', archiveRow[3], archiveRow[4], archiveRow[5], archiveRow[6]];
+        restoredRow = ['1', caseNo, restoredLocation, archiveRow[3], archiveRow[4], archiveRow[5], archiveRow[6]];
       }
       destSheet.splice(2, 0, restoredRow);
       for (let i = 2; i < destSheet.length; i++) {
@@ -1086,7 +1084,6 @@ export default function App() {
               filter={filter}
               onFilterChange={setFilter}
               advocateOptions={advocateOptions}
-              courtOptions={courtOptions}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               filteredCount={currentSheetRows.length}
@@ -1193,7 +1190,7 @@ export default function App() {
       {isAddModalOpen && (
         <AddCaseModal
           isOpen={isAddModalOpen}
-          currentSheetKey={(activeSheet === 'SUMMARY' || activeSheet === 'DISPOSED ARCHIVE' || activeSheet === 'CALENDAR') ? 'HC CASE' : (activeSheet as SheetKey)}
+          currentSheetKey={(activeSheet === 'TOTAL' || activeSheet === 'SUMMARY' || activeSheet === 'DISPOSED ARCHIVE' || activeSheet === 'CALENDAR') ? 'HC CASE' : (activeSheet as SheetKey)}
           advocateList={advocateOptions}
           customHeaders={currentHeaders}
           onClose={() => setIsAddModalOpen(false)}

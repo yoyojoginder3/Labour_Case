@@ -5,7 +5,10 @@ import {
   extractDateFromRow, 
   detectSheetColumns, 
   getStatusCategory,
-  gujaratiToEnglishDigits
+  gujaratiToEnglishDigits,
+  FIVE_COURT_OPTIONS,
+  matchesFiveCourt,
+  getFiveCourtDisplayLabel
 } from '../data/initialData';
 import { 
   Calendar as CalendarIcon, 
@@ -152,8 +155,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           fileNo: hcCols.fileNoCol >= 0 ? (row[hcCols.fileNoCol] || '') : '',
           advocate: (row[hcCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[hcCols.empCol] || '',
-          court: 'હાઈકોર્ટ (HC)',
-          courtLocation: 'હાઈકોર્ટ',
+          court: getFiveCourtDisplayLabel('HC CASE'),
+          courtLocation: 'અમદાવાદ',
           summary: row[hcCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
           rawDate: dateStr,
@@ -186,7 +189,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           fileNo: '',
           advocate: (row[labourCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[labourCols.empCol] || '',
-          court: `લેબર કોર્ટ (${courtName})`,
+          court: getFiveCourtDisplayLabel('LABOUR CASE', courtName),
           courtLocation: courtName,
           summary: row[labourCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
@@ -220,7 +223,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
           fileNo: '',
           advocate: (row[itCols.advCol] || '').trim() || 'અનિર્ણિત',
           applicant: row[itCols.empCol] || '',
-          court: `ઔદ્યોગિક અદાલત IT (${courtName})`,
+          court: getFiveCourtDisplayLabel('IT CASE', courtName),
           courtLocation: courtName,
           summary: row[itCols.summaryCol] || '',
           status: status || 'સુનાવણી મુદત',
@@ -239,19 +242,9 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
     });
   }, [data]);
 
-  // Helper to match a hearing item against a court filter value
+  // Helper to match a hearing item against the canonical 5 court filter values
   const matchesCourtFilter = (h: HearingItem, filterVal: string): boolean => {
-    if (filterVal === 'all') return true;
-    if (filterVal === 'HC CASE' || filterVal === 'LABOUR CASE' || filterVal === 'IT CASE') {
-      return h.sheetKey === filterVal;
-    }
-    if (filterVal === 'SURAT') {
-      return h.sheetKey !== 'HC CASE' && h.courtLocation.includes('સુરત');
-    }
-    if (filterVal === 'AHMEDABAD') {
-      return h.sheetKey !== 'HC CASE' && h.courtLocation.includes('અમદાવાદ');
-    }
-    return h.courtLocation === filterVal;
+    return matchesFiveCourt(h.sheetKey, h.courtLocation, filterVal);
   };
 
   // Hearings filtered by selected court (used by Calendar, Timeline, and Cause List)
@@ -347,22 +340,6 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
   const todayHearings = useMemo(() => {
     return allHearingsByDay[todayDayKey] || [];
   }, [allHearingsByDay, todayDayKey]);
-
-  // Extra non-Surat/non-Ahmedabad court locations (if uploaded in Excel)
-  const extraCourtLocations = useMemo(() => {
-    const locs = new Set<string>();
-    allHearings.forEach((h) => {
-      if (
-        h.sheetKey !== 'HC CASE' &&
-        h.courtLocation &&
-        !h.courtLocation.includes('સુરત') &&
-        !h.courtLocation.includes('અમદાવાદ')
-      ) {
-        locs.add(h.courtLocation);
-      }
-    });
-    return Array.from(locs);
-  }, [allHearings]);
 
   // Helper label for active date range
   const getRangeDisplayLabel = (range: typeof dateRangeFilter) => {
@@ -639,13 +616,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                 className="w-full px-3 py-2 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-2xs"
               >
                 <option value="all">તમામ કોર્ટ (All Courts)</option>
-                <option value="HC CASE">🏛️ હાઈકોર્ટ (High Court)</option>
-                <option value="LABOUR CASE">⚖️ લેબર કોર્ટ (Labour Court)</option>
-                <option value="IT CASE">⚖️ આઈટી કોર્ટ / ઔદ્યોગિક અદાલત (IT Court)</option>
-                <option value="SURAT">📍 સુરત કોર્ટ (Surat Labour / IT)</option>
-                <option value="AHMEDABAD">📍 અમદાવાદ કોર્ટ (Ahmedabad Labour / IT)</option>
-                {extraCourtLocations.map((loc) => (
-                  <option key={loc} value={loc}>📍 {loc} કોર્ટ</option>
+                {FIVE_COURT_OPTIONS.map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
                 ))}
               </select>
             </div>
@@ -1015,7 +987,7 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-black text-slate-600 flex items-center gap-1">
                   <Landmark className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>કોર્ટ પસંદ કરો (High Court / Surat / Ahmedabad):</span>
+                  <span>કોર્ટ પસંદ કરો (Court Filter):</span>
                 </label>
                 <select
                   value={courtFilter}
@@ -1024,13 +996,8 @@ export const HearingCalendarView: React.FC<HearingCalendarViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="all">તમામ કોર્ટ (All Courts)</option>
-                  <option value="HC CASE">🏛️ હાઈકોર્ટ (High Court)</option>
-                  <option value="SURAT">⚖️ સુરત કોર્ટ (Surat Labour / IT)</option>
-                  <option value="AHMEDABAD">⚖️ અમદાવાદ કોર્ટ (Ahmedabad Labour / IT)</option>
-                  <option value="LABOUR CASE">📋 તમામ લેબર કોર્ટ (Labour Court)</option>
-                  <option value="IT CASE">📋 તમામ ઔદ્યોગિક કોર્ટ (IT Court)</option>
-                  {extraCourtLocations.map((loc) => (
-                    <option key={loc} value={loc}>📍 {loc} કોર્ટ</option>
+                  {FIVE_COURT_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
                   ))}
                 </select>
               </div>

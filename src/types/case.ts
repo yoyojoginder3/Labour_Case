@@ -1,5 +1,6 @@
 export type SheetKey = 'HC CASE' | 'LABOUR CASE' | 'IT CASE' | 'DISPOSED ARCHIVE';
 export type ActiveTab = SheetKey | 'TOTAL' | 'SUMMARY' | 'CALENDAR';
+export type FiveCourtKey = 'HC' | 'LABOUR_SURAT' | 'LABOUR_AHMEDABAD' | 'IT_SURAT' | 'IT_AHMEDABAD';
 
 export interface SheetConfig {
   key: SheetKey;

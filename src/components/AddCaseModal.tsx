@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { SheetKey, EmployeeProfile } from '../types/case';
-import { SHEET_CONFIGS, extractDateFromStatus } from '../data/initialData';
+import { SheetKey, EmployeeProfile, FiveCourtKey } from '../types/case';
+import { SHEET_CONFIGS, extractDateFromStatus, FIVE_COURT_OPTIONS, getFiveCourtKey } from '../data/initialData';
 import { DatePickerField } from './DatePickerField';
 import { 
   X, 
@@ -40,9 +40,12 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
   onClose,
   onSubmit
 }) => {
-  const [targetSheet, setTargetSheet] = useState<SheetKey>(
-    currentSheetKey === 'DISPOSED ARCHIVE' ? 'HC CASE' : currentSheetKey
-  );
+  const validInitialSheet: SheetKey =
+    currentSheetKey === 'HC CASE' || currentSheetKey === 'LABOUR CASE' || currentSheetKey === 'IT CASE'
+      ? currentSheetKey
+      : 'HC CASE';
+
+  const [targetSheet, setTargetSheet] = useState<SheetKey>(validInitialSheet);
 
   // Court Case Details
   const [petitionerType, setPetitionerType] = useState<'employee' | 'st'>('employee');
@@ -69,7 +72,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
 
   React.useEffect(() => {
     if (isOpen) {
-      setTargetSheet(currentSheetKey === 'DISPOSED ARCHIVE' ? 'HC CASE' : currentSheetKey);
+      setTargetSheet(validInitialSheet);
       setPetitionerType('employee');
       setCaseNo('');
       setFileNo('');
@@ -97,6 +100,21 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
   }, [isOpen, currentSheetKey, advocateList]);
 
   if (!isOpen) return null;
+
+  const selectedFiveCourtKey: FiveCourtKey = getFiveCourtKey(targetSheet, courtLocation);
+  const selectedCourtOption = FIVE_COURT_OPTIONS.find((c) => c.value === selectedFiveCourtKey) || FIVE_COURT_OPTIONS[0];
+
+  const handleFiveCourtSelect = (courtKey: FiveCourtKey) => {
+    const opt = FIVE_COURT_OPTIONS.find((c) => c.value === courtKey);
+    if (!opt) return;
+    setTargetSheet(opt.sheetKey);
+    setCourtLocation(opt.location);
+    if (opt.sheetKey === 'HC CASE' && statusVal.includes('For Argument of First Party')) {
+      setStatusVal('182-FOR FINAL HEARING\nDATE-20/10/2026');
+    } else if (opt.sheetKey !== 'HC CASE' && statusVal.includes('182-FOR FINAL HEARING')) {
+      setStatusVal('For Argument of First Party\nDate- 20/10/2026');
+    }
+  };
 
   const currentConfig = SHEET_CONFIGS[targetSheet];
   const headers = (targetSheet === currentSheetKey && customHeaders && customHeaders.length > 0)
@@ -273,36 +291,24 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
           </button>
         </div>
 
-        {/* Target Court Selection Strip */}
+        {/* Target Court Selection Dropdown (Canonical 5 Courts Only) */}
         <div style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }} className="p-3 sm:p-4 shrink-0">
-          <label className="block text-xs font-black text-slate-800 mb-2">
-            કઈ કોર્ટમાં કેસ ઉમેરવો છે તે પસંદ કરો:
+          <label className="block text-xs font-black text-slate-800 mb-1.5 flex items-center gap-1.5">
+            <Landmark className="w-4 h-4 text-blue-700" />
+            <span>કઈ કોર્ટમાં કેસ ઉમેરવો છે તે પસંદ કરો:</span>
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(['HC CASE', 'LABOUR CASE', 'IT CASE'] as SheetKey[]).map((key) => {
-              const isSelected = targetSheet === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTargetSheet(key)}
-                  style={{
-                    backgroundColor: isSelected 
-                      ? key === 'HC CASE' ? '#1d4ed8' : key === 'LABOUR CASE' ? '#059669' : '#7c3aed'
-                      : '#ffffff',
-                    color: isSelected ? '#ffffff' : '#334155',
-                    borderColor: isSelected 
-                      ? key === 'HC CASE' ? '#1e40af' : key === 'LABOUR CASE' ? '#047857' : '#6d28d9'
-                      : '#cbd5e1'
-                  }}
-                  className="p-2.5 rounded-2xl border-2 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                >
-                  {key === 'HC CASE' ? <Landmark className="w-4 h-4" /> : key === 'LABOUR CASE' ? <Scale className="w-4 h-4" /> : <Gavel className="w-4 h-4" />}
-                  <span>{key === 'HC CASE' ? 'હાઈકોર્ટ (HC)' : key === 'LABOUR CASE' ? 'લેબર કોર્ટ' : 'ઔદ્યોગિક (IT)'}</span>
-                </button>
-              );
-            })}
-          </div>
+          <select
+            value={selectedFiveCourtKey}
+            onChange={(e) => handleFiveCourtSelect(e.target.value as FiveCourtKey)}
+            style={{ backgroundColor: '#ffffff', border: '2px solid #3b82f6' }}
+            className="w-full px-3.5 py-2.5 rounded-2xl font-black text-xs sm:text-sm text-slate-900 focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-xs"
+          >
+            {FIVE_COURT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Scrollable Form Body with Unified Direct Sections */}
@@ -566,7 +572,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-sky-950">
-                    ૨. નામદાર કોર્ટ કેસ વિગતો ({targetSheet === 'HC CASE' ? 'હાઈકોર્ટ' : targetSheet === 'LABOUR CASE' ? 'લેબર કોર્ટ' : 'ઔદ્યોગિક અદાલત'})
+                    ૨. નામદાર કોર્ટ કેસ વિગતો ({selectedCourtOption.shortLabel})
                   </h3>
                   <p className="text-[11px] text-sky-800 font-medium">
                     કેસ નંબર, ફાઈલ નંબર, પેનલ એડવોકેટ અને કેસની વર્તમાન સ્થિતિ
@@ -659,26 +665,21 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   <div style={{ backgroundColor: '#ffffff', border: '2px solid #5eead4' }} className="p-3 rounded-2xl space-y-1 shadow-2xs">
                     <label className="block text-xs font-black text-teal-950 flex items-center gap-1.5">
                       <Building2 className="w-4 h-4 text-teal-600" />
-                      <span>કોર્ટ સ્થળ (Court Location)</span>
+                      <span>પસંદ કરેલ કોર્ટ (Selected Court)</span>
                       <span className="text-rose-600">*</span>
                     </label>
-                    <div className="flex gap-2">
-                      {['સુરત', 'અમદાવાદ'].map((court) => (
-                        <button
-                          key={court}
-                          type="button"
-                          onClick={() => setCourtLocation(court)}
-                          style={{
-                            backgroundColor: courtLocation === court ? '#0d9488' : '#f0fdfa',
-                            color: courtLocation === court ? '#ffffff' : '#134e4a',
-                            border: '1.5px solid #0d9488'
-                          }}
-                          className="flex-1 py-1.5 text-xs font-black rounded-xl transition-all shadow-xs cursor-pointer"
-                        >
-                          {court}
-                        </button>
+                    <select
+                      value={selectedFiveCourtKey}
+                      onChange={(e) => handleFiveCourtSelect(e.target.value as FiveCourtKey)}
+                      style={{ backgroundColor: '#f0fdfa', border: '1.5px solid #0d9488' }}
+                      className="w-full px-3 py-2 rounded-xl text-xs font-black text-teal-950 focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                    >
+                      {FIVE_COURT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
                       ))}
-                    </div>
+                    </select>
                   </div>
                 )}
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SheetKey } from '../types/case';
+import { FIVE_COURT_OPTIONS, matchesFiveCourt } from '../data/initialData';
 import { Archive, Download, Search, CheckCircle2, RotateCcw, Trash2, Eye, Calendar, User, Building2, Scale, Gavel } from 'lucide-react';
 
 interface DisposedArchiveViewProps {
@@ -35,8 +36,14 @@ export const DisposedArchiveView: React.FC<DisposedArchiveViewProps> = ({
         if (!fullText.includes(query)) return false;
       }
       if (courtFilter) {
-        const court = (data[1] || '').trim();
-        if (court !== courtFilter) return false;
+        const rawCourt = (data[1] || '').trim();
+        let sheetKey: SheetKey = 'HC CASE';
+        if (rawCourt.includes('LABOUR') || rawCourt.includes('લેબર')) {
+          sheetKey = 'LABOUR CASE';
+        } else if (rawCourt.includes('IT') || rawCourt.includes('આઈટી') || rawCourt.includes('ઔદ્યોગિક')) {
+          sheetKey = 'IT CASE';
+        }
+        if (!matchesFiveCourt(sheetKey, rawCourt, courtFilter)) return false;
       }
       return true;
     });
@@ -118,10 +125,12 @@ export const DisposedArchiveView: React.FC<DisposedArchiveViewProps> = ({
             style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1' }}
             className="px-3 py-2 text-xs font-bold rounded-xl text-slate-800 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
           >
-            <option value="">તમામ મૂળ કોર્ટ</option>
-            <option value="HC CASE">હાઈકોર્ટ (HC)</option>
-            <option value="LABOUR CASE">લેબર કોર્ટ</option>
-            <option value="IT CASE">ઔદ્યોગિક (IT)</option>
+            <option value="">🏛️ તમામ કોર્ટ (All Courts)</option>
+            {FIVE_COURT_OPTIONS.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
           </select>
 
           <span className="text-xs font-bold text-slate-600 shrink-0">

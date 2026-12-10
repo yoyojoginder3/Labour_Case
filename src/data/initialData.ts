@@ -1,4 +1,4 @@
-import { SheetDataMap, SheetMetaMap, SheetConfig, SheetKey, EmployeeProfile } from '../types/case';
+import { SheetDataMap, SheetMetaMap, SheetConfig, SheetKey, EmployeeProfile, FiveCourtKey } from '../types/case';
 
 export const SHEET_CONFIGS: Record<SheetKey, SheetConfig> = {
   'HC CASE': {
@@ -148,10 +148,10 @@ export const RAW_INITIAL_DATA: SheetDataMap = {
   "DISPOSED ARCHIVE": [
     ["સુરત વિભાગના નિકાલ થયેલ (ચુકાદો આવેલ) કેસોનું અલગ આર્કાઇવ રજીસ્ટર (તા. ૦૫/૧૦/૨૦૨૬ સુધી)", "", "", "", "", "", "", ""],
     ["ક્રમ નં.", "મૂળ કોર્ટ / વિભાગ", "કેસ / ફાઈલ / રેફ. નં.", "પેનલ એડવોકેટનું નામ", "કર્મચારી / અરજદારનું નામ", "કેસની ટૂંકી વિગત", "નિકાલ તારીખ અને ચુકાદાની વિગત", "નિકાલ પ્રકાર / પરિણામ"],
-    ["1", "HC CASE", "૧૦૩૭૫/૨૦૦૦ (ફાઈલ: ૧૦૦૨૦)", "હેમંત મુન્સા", "અરજદાર / સામાવાળાઃ- એસ.ટી.સંસ્થા", "સુડા દ્વારા રીર્ઝવેશનમાં રાખેલ જમીન બાબત.", "Decision Date: 08-10-2021", "ચુકાદો / Disposed"],
-    ["2", "IT CASE", "૧૯/૨૦૨૪", "ટી. એલ. હાલારી", "શ્રી કે.ડી.પટેલ કંડકટર-૨૧૧૯", "ટીકીટ ઉચાપત બાબતે બરતરફી કેસ.", "Date: 30/06/2026", "નિકાલ થયેલ / Disposed"],
-    ["3", "IT CASE", "૦૧/૨૦૨૫", "ટી. એલ. હાલારી", "શ્રી એ.એ.સૈયદ જુની.કલાર્ક", "ખોટી રજા ભોગવવા અને ગેરમાર્ગે દોરવા બાબતે.", "Date: 12/09/2026", "નિકાલ થયેલ / Disposed"],
-    ["4", "IT CASE", "૧૫/૨૦૨૫", "ટી. એલ. હાલારી", "શ્રી એસ.એન.શેખ એ.ટી.આઈ.", "લાઈન ચેકિંગ નિષ્કાળજી અને બેદરકારી બાબતે.", "Date: 30/06/2026", "નિકાલ થયેલ / Disposed"]
+    ["1", "હાઈકોર્ટ (High Court)", "૧૦૩૭૫/૨૦૦૦ (ફાઈલ: ૧૦૦૨૦)", "હેમંત મુન્સા", "અરજદાર / સામાવાળાઃ- એસ.ટી.સંસ્થા", "સુડા દ્વારા રીર્ઝવેશનમાં રાખેલ જમીન બાબત.", "Decision Date: 08-10-2021", "ચુકાદો / Disposed"],
+    ["2", "આઈટી કોર્ટ સુરત", "૧૯/૨૦૨૪", "ટી. એલ. હાલારી", "શ્રી કે.ડી.પટેલ કંડકટર-૨૧૧૯", "ટીકીટ ઉચાપત બાબતે બરતરફી કેસ.", "Date: 30/06/2026", "નિકાલ થયેલ / Disposed"],
+    ["3", "આઈટી કોર્ટ સુરત", "૦૧/૨૦૨૫", "ટી. એલ. હાલારી", "શ્રી એ.એ.સૈયદ જુની.કલાર્ક", "ખોટી રજા ભોગવવા અને ગેરમાર્ગે દોરવા બાબતે.", "Date: 12/09/2026", "નિકાલ થયેલ / Disposed"],
+    ["4", "આઈટી કોર્ટ સુરત", "૧૫/૨૦૨૫", "ટી. એલ. હાલારી", "શ્રી એસ.એન.શેખ એ.ટી.આઈ.", "લાઈન ચેકિંગ નિષ્કાળજી અને બેદરકારી બાબતે.", "Date: 30/06/2026", "નિકાલ થયેલ / Disposed"]
   ]
 };
 
@@ -994,3 +994,92 @@ export function extractInitialProfileFromRow(sheetKey: string, row: string[]): E
     petitionerType: isSTPetitioner ? 'st' : 'employee'
   };
 }
+
+/**
+ * Canonical 5 courts across the entire application:
+ * 1. High Court
+ * 2. Labour Court Surat
+ * 3. Labour Court Ahmedabad
+ * 4. IT Court Surat
+ * 5. IT Court Ahmedabad
+ */
+export const FIVE_COURT_OPTIONS: Array<{
+  value: FiveCourtKey;
+  label: string;
+  shortLabel: string;
+  sheetKey: SheetKey;
+  location: string;
+}> = [
+  {
+    value: 'HC',
+    label: '🏛️ હાઈકોર્ટ (High Court)',
+    shortLabel: 'હાઈકોર્ટ (High Court)',
+    sheetKey: 'HC CASE',
+    location: 'અમદાવાદ'
+  },
+  {
+    value: 'LABOUR_SURAT',
+    label: '⚖️ લેબર કોર્ટ સુરત (Labour Court Surat)',
+    shortLabel: 'લેબર કોર્ટ સુરત',
+    sheetKey: 'LABOUR CASE',
+    location: 'સુરત'
+  },
+  {
+    value: 'LABOUR_AHMEDABAD',
+    label: '⚖️ લેબર કોર્ટ અમદાવાદ (Labour Court Ahmedabad)',
+    shortLabel: 'લેબર કોર્ટ અમદાવાદ',
+    sheetKey: 'LABOUR CASE',
+    location: 'અમદાવાદ'
+  },
+  {
+    value: 'IT_SURAT',
+    label: '⚖️ આઈટી કોર્ટ સુરત (IT Court Surat)',
+    shortLabel: 'આઈટી કોર્ટ સુરત',
+    sheetKey: 'IT CASE',
+    location: 'સુરત'
+  },
+  {
+    value: 'IT_AHMEDABAD',
+    label: '⚖️ આઈટી કોર્ટ અમદાવાદ (IT Court Ahmedabad)',
+    shortLabel: 'આઈટી કોર્ટ અમદાવાદ',
+    sheetKey: 'IT CASE',
+    location: 'અમદાવાદ'
+  }
+];
+
+export function getFiveCourtKey(sheetKey: SheetKey, courtLocationText?: string): FiveCourtKey {
+  const loc = (courtLocationText || '').trim().toLowerCase();
+  const isAhmedabad = loc.includes('અમદાવાદ') || loc.includes('ahmedabad') || loc.includes('ahmd');
+  if (sheetKey === 'HC CASE') return 'HC';
+  if (sheetKey === 'LABOUR CASE') return isAhmedabad ? 'LABOUR_AHMEDABAD' : 'LABOUR_SURAT';
+  if (sheetKey === 'IT CASE') return isAhmedabad ? 'IT_AHMEDABAD' : 'IT_SURAT';
+  return 'HC';
+}
+
+export function getFiveCourtDisplayLabel(sheetKey: SheetKey, courtLocationText?: string): string {
+  const key = getFiveCourtKey(sheetKey, courtLocationText);
+  return FIVE_COURT_OPTIONS.find((c) => c.value === key)?.shortLabel || 'હાઈકોર્ટ (High Court)';
+}
+
+export function matchesFiveCourt(sheetKey: SheetKey, courtLocationText: string, filterVal: string): boolean {
+  if (!filterVal || filterVal === 'all') return true;
+  const loc = (courtLocationText || '').trim().toLowerCase();
+  const isAhmedabad = loc.includes('અમદાવાદ') || loc.includes('ahmedabad') || loc.includes('ahmd');
+  const isSurat = !isAhmedabad; // Default Labour/IT court without Ahmedabad marker is Surat
+
+  switch (filterVal) {
+    case 'HC':
+      return sheetKey === 'HC CASE';
+    case 'LABOUR_SURAT':
+      return sheetKey === 'LABOUR CASE' && isSurat;
+    case 'LABOUR_AHMEDABAD':
+      return sheetKey === 'LABOUR CASE' && isAhmedabad;
+    case 'IT_SURAT':
+      return sheetKey === 'IT CASE' && isSurat;
+    case 'IT_AHMEDABAD':
+      return sheetKey === 'IT CASE' && isAhmedabad;
+    default:
+      return true;
+  }
+}
+
