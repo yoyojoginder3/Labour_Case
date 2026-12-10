@@ -231,7 +231,13 @@ export default function App() {
     let labourCount = 0;
     let itCount = 0;
     let finalHearingCount = 0;
-    let disposedCount = (data['DISPOSED ARCHIVE']?.length || 2) - 2;
+    const archiveRows = data['DISPOSED ARCHIVE'] || [];
+    let disposedCount = 0;
+    for (let i = 2; i < archiveRows.length; i++) {
+      const row = archiveRows[i];
+      if (!row || !isValidCaseRow(row) || isHeaderRow(row)) continue;
+      disposedCount++;
+    }
 
     const checkRows = (sheetKey: SheetKey) => {
       const rows = data[sheetKey] || [];
@@ -244,7 +250,6 @@ export default function App() {
         const status = (row[cols.statusCol] || row[row.length - 1] || '').trim();
         const cat = getStatusCategory(status);
         if (cat.type === 'final_hearing') finalHearingCount++;
-        if (cat.type === 'disposed') disposedCount++;
       }
       return count;
     };
