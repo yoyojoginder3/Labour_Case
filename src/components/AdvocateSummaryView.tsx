@@ -1,6 +1,16 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { SheetDataMap, SheetKey } from '../types/case';
-import { extractDateFromStatus, getStatusCategory, isInvalidAdvocateName, normalizeAdvocateName, isHeaderRow } from '../data/initialData';
+import {
+  extractDateFromStatus,
+  extractDateFromRow,
+  detectSheetColumns,
+  getStatusCategory,
+  isInvalidAdvocateName,
+  normalizeAdvocateName,
+  isHeaderRow,
+  isValidCaseRow,
+  getFiveCourtDisplayLabel
+} from '../data/initialData';
 import { User, Calendar, ExternalLink, Scale, CheckCircle2, Clock } from 'lucide-react';
 
 interface AdvocateSummaryViewProps {
@@ -105,64 +115,97 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
   data,
   onSelectAdvocate
 }) => {
-  const advocateMap: Record<string, AdvocateRow> = {};
-  const causeList: CauseListItem[] = [];
+  const [selectedScheduleAdvocate, setSelectedScheduleAdvocate] = useState<string>('all');
 
-  const processSheet = (sheetKey: SheetKey, advCol: number, caseCol: number, appCol: number, statusCol: number, courtCol?: number) => {
-    const rows = data[sheetKey] || [];
-    for (let i = 2; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row || !row.some(c => c.trim()) || isHeaderRow(row)) continue;
-      const rawAdv = row[advCol] || '';
-      if (isInvalidAdvocateName(rawAdv)) continue;
-      const advName = normalizeAdvocateName(rawAdv) || 'અનિર્ણિત / અન્ય';
-      const status = row[statusCol] || '';
-      const isDisposed = status.toLowerCase().includes('disposed') || status.toLowerCase().includes('decision');
-      const date = extractDateFromStatus(status);
+  const { advocates, causeList } = useMemo(() => {
+    const advocateMap: Record<string, AdvocateRow> = {};
+    const schedule: CauseListItem[] = [];
 
-      if (!advocateMap[advName]) {
-        advocateMap[advName] = {
-          name: advName,
-          total: 0,
-          hcCount: 0,
-          labourCount: 0,
-          itCount: 0,
-          disposedCount: 0,
-          pendingCount: 0
-        };
+    const processSheet = (sheetKey: SheetKey) => {
+      const rows = data[sheetKey] || [];
+      const cols = detectSheetColumns(rows[1], sheetKey);
+      const isHC = sheetKey === 'HC CASE';
+
+      for (let i = 2; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || !isValidCaseRow(row) || isHeaderRow(row)) continue;
+
+        const rawAdv = row[cols.advCol] || '';
+        if (isInvalidAdvocateName(rawAdv)) continue;
+        const advName = normalizeAdvocateName(rawAdv);
+        if (!advName) continue;
+        const mapKey = advName.toLowerCase();
+
+        const status = (row[cols.statusCol] || row[row.length - 1] || '').trim();
+        const isDisposed = getStatusCategory(status).type === 'disposed';
+        const date = extractDateFromStatus(status) || extractDateFromRow(row, cols.statusCol);
+
+        if (!advocateMap[mapKey]) {
+          advocateMap[mapKey] = {
+            name: advName,
+            total: 0,
+            hcCount: 0,
+            labourCount: 0,
+            itCount: 0,
+            disposedCount: 0,
+            pendingCount: 0
+          };
+        }
+
+        advocateMap[mapKey].total += 1;
+        if (sheetKey === 'HC CASE') advocateMap[mapKey].hcCount += 1;
+        if (sheetKey === 'LABOUR CASE') advocateMap[mapKey].labourCount += 1;
+        if (sheetKey === 'IT CASE') advocateMap[mapKey].itCount += 1;
+
+        if (isDisposed) {
+          advocateMap[mapKey].disposedCount += 1;
+        } else {
+          advocateMap[mapKey].pendingCount += 1;
+        }
+
+        if (date) {
+          let caseNo = (row[cols.caseNoCol] || '').trim();
+          if (!caseNo) {
+            for (let c = 1; c <= Math.min(row.length - 1, 4); c++) {
+              if (row[c] && /\d+/.test(row[c])) {
+                caseNo = row[c].trim();
+                break;
+              }
+            }
+          }
+          if (!caseNo) caseNo = row[1] || 'અજ્ઞાત';
+
+          const courtLoc = isHC ? 'અમદાવાદ' : (cols.courtCol >= 0 ? (row[cols.courtCol] || 'સુરત') : 'સુરત');
+
+          schedule.push({
+            sheetKey,
+            caseNo,
+            advocate: advocateMap[mapKey].name,
+            applicant: (row[cols.empCol] || '').trim() || '-',
+            court: getFiveCourtDisplayLabel(sheetKey, courtLoc),
+            hearingDate: date,
+            status,
+            originalIndex: i
+          });
+        }
       }
+    };
 
-      advocateMap[advName].total += 1;
-      if (sheetKey === 'HC CASE') advocateMap[advName].hcCount += 1;
-      if (sheetKey === 'LABOUR CASE') advocateMap[advName].labourCount += 1;
-      if (sheetKey === 'IT CASE') advocateMap[advName].itCount += 1;
+    processSheet('HC CASE');
+    processSheet('LABOUR CASE');
+    processSheet('IT CASE');
 
-      if (isDisposed) {
-        advocateMap[advName].disposedCount += 1;
-      } else {
-        advocateMap[advName].pendingCount += 1;
-      }
+    return {
+      advocates: Object.values(advocateMap).sort((a, b) => b.total - a.total),
+      causeList: schedule
+    };
+  }, [data]);
 
-      if (date) {
-        causeList.push({
-          sheetKey,
-          caseNo: row[caseCol] || row[1] || 'અજ્ઞાત',
-          advocate: advName,
-          applicant: row[appCol] || '-',
-          court: courtCol ? row[courtCol] : 'હાઈકોર્ટ (HC)',
-          hearingDate: date,
-          status,
-          originalIndex: i
-        });
-      }
-    }
-  };
-
-  processSheet('HC CASE', 4, 3, 5, 10);
-  processSheet('LABOUR CASE', 3, 1, 4, 6, 2);
-  processSheet('IT CASE', 3, 1, 4, 6, 2);
-
-  const advocates = Object.values(advocateMap).sort((a, b) => b.total - a.total);
+  const filteredCauseList = useMemo(() => {
+    if (selectedScheduleAdvocate === 'all') return causeList;
+    const target = selectedScheduleAdvocate.toLowerCase();
+    return causeList.filter((item) => item.advocate.toLowerCase() === target);
+  }, [causeList, selectedScheduleAdvocate]);
 
   return (
     <div className="space-y-6">
@@ -252,11 +295,15 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
                   </div>
                 </div>
 
-                {/* Case Counts Breakdown Boxes with Rich Colors */}
+                {/* Case Counts Breakdown Boxes with Rich Colors (clickable to filter by court) */}
                 <div className="grid grid-cols-3 gap-2.5 my-3.5 text-center">
-                  <div 
-                    style={{ backgroundColor: '#dbeafe', border: '1.5px solid #93c5fd' }}
-                    className="p-2.5 rounded-xl shadow-2xs"
+                  <button
+                    type="button"
+                    disabled={adv.hcCount === 0}
+                    onClick={() => adv.hcCount > 0 && onSelectAdvocate(adv.name, 'HC CASE')}
+                    style={{ backgroundColor: '#dbeafe', border: '1.5px solid #93c5fd', opacity: adv.hcCount > 0 ? 1 : 0.6 }}
+                    className={`p-2.5 rounded-xl shadow-2xs transition-all ${adv.hcCount > 0 ? 'cursor-pointer hover:scale-105 hover:shadow-md' : 'cursor-default'}`}
+                    title={adv.hcCount > 0 ? `${adv.name} ના હાઈકોર્ટ કેસો જુઓ` : 'કોઈ હાઈકોર્ટ કેસ નથી'}
                   >
                     <span style={{ color: '#1e40af' }} className="text-[11px] font-black block">
                       હાઈકોર્ટ
@@ -264,11 +311,15 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
                     <span style={{ color: '#1e3a8a' }} className="font-black font-mono tabular-nums text-base">
                       {adv.hcCount}
                     </span>
-                  </div>
+                  </button>
 
-                  <div 
-                    style={{ backgroundColor: '#d1fae5', border: '1.5px solid #6ee7b7' }}
-                    className="p-2.5 rounded-xl shadow-2xs"
+                  <button
+                    type="button"
+                    disabled={adv.labourCount === 0}
+                    onClick={() => adv.labourCount > 0 && onSelectAdvocate(adv.name, 'LABOUR CASE')}
+                    style={{ backgroundColor: '#d1fae5', border: '1.5px solid #6ee7b7', opacity: adv.labourCount > 0 ? 1 : 0.6 }}
+                    className={`p-2.5 rounded-xl shadow-2xs transition-all ${adv.labourCount > 0 ? 'cursor-pointer hover:scale-105 hover:shadow-md' : 'cursor-default'}`}
+                    title={adv.labourCount > 0 ? `${adv.name} ના લેબર કોર્ટ કેસો જુઓ` : 'કોઈ લેબર કોર્ટ કેસ નથી'}
                   >
                     <span style={{ color: '#065f46' }} className="text-[11px] font-black block">
                       લેબર કોર્ટ
@@ -276,11 +327,15 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
                     <span style={{ color: '#064e3b' }} className="font-black font-mono tabular-nums text-base">
                       {adv.labourCount}
                     </span>
-                  </div>
+                  </button>
 
-                  <div 
-                    style={{ backgroundColor: '#f3e8ff', border: '1.5px solid #c084fc' }}
-                    className="p-2.5 rounded-xl shadow-2xs"
+                  <button
+                    type="button"
+                    disabled={adv.itCount === 0}
+                    onClick={() => adv.itCount > 0 && onSelectAdvocate(adv.name, 'IT CASE')}
+                    style={{ backgroundColor: '#f3e8ff', border: '1.5px solid #c084fc', opacity: adv.itCount > 0 ? 1 : 0.6 }}
+                    className={`p-2.5 rounded-xl shadow-2xs transition-all ${adv.itCount > 0 ? 'cursor-pointer hover:scale-105 hover:shadow-md' : 'cursor-default'}`}
+                    title={adv.itCount > 0 ? `${adv.name} ના આઈટી કોર્ટ કેસો જુઓ` : 'કોઈ આઈટી કોર્ટ કેસ નથી'}
                   >
                     <span style={{ color: '#6b21a8' }} className="text-[11px] font-black block">
                       ઔદ્યોગિક
@@ -288,7 +343,7 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
                     <span style={{ color: '#581c87' }} className="font-black font-mono tabular-nums text-base">
                       {adv.itCount}
                     </span>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Status Split Indicators */}
@@ -313,12 +368,13 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
                 className="mt-4 pt-3"
               >
                 <button
+                  type="button"
                   onClick={() => onSelectAdvocate(adv.name)}
                   style={{
                     backgroundColor: theme.btnBg,
                     color: '#ffffff'
                   }}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs sm:text-sm font-black rounded-xl transition-all shadow-md hover:brightness-110 active:scale-95"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs sm:text-sm font-black rounded-xl transition-all shadow-md hover:brightness-110 active:scale-95 cursor-pointer"
                 >
                   <span>કેસોની યાદી જુઓ ({adv.total})</span>
                   <ExternalLink className="w-4 h-4 stroke-[2.5]" />
@@ -336,20 +392,35 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
       >
         <div 
           style={{ background: 'linear-gradient(90deg, #ea580c 0%, #f59e0b 100%)' }}
-          className="px-6 py-4 text-white flex items-center justify-between"
+          className="px-6 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5">
-            <Calendar className="w-6 h-6 text-amber-100" />
+            <Calendar className="w-6 h-6 text-amber-100 shrink-0" />
             <h3 className="font-black text-base sm:text-xl">
               કોર્ટ મુદત / સુનાવણી કોઝ લિસ્ટ (Court Hearing Schedule)
             </h3>
           </div>
-          <span 
-            style={{ backgroundColor: '#ffffff', color: '#b45309' }}
-            className="text-xs font-black px-3.5 py-1 rounded-full shadow-md"
-          >
-            કુલ {causeList.length} સુનાવણીઓ
-          </span>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <select
+              value={selectedScheduleAdvocate}
+              onChange={(e) => setSelectedScheduleAdvocate(e.target.value)}
+              style={{ backgroundColor: '#ffffff', color: '#78350f', border: '1.5px solid #fde68a' }}
+              className="text-xs font-black px-3 py-1.5 rounded-xl shadow-sm cursor-pointer focus:outline-none"
+            >
+              <option value="all">👤 તમામ એડવોકેટ્સ ({causeList.length})</option>
+              {advocates.map((adv) => (
+                <option key={adv.name} value={adv.name}>
+                  {adv.name} ({causeList.filter((c) => c.advocate.toLowerCase() === adv.name.toLowerCase()).length})
+                </option>
+              ))}
+            </select>
+            <span 
+              style={{ backgroundColor: '#ffffff', color: '#b45309' }}
+              className="text-xs font-black px-3.5 py-1.5 rounded-full shadow-md whitespace-nowrap"
+            >
+              કુલ {filteredCauseList.length} સુનાવણીઓ
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto max-h-96 scrollbar-thin">
@@ -365,7 +436,7 @@ export const AdvocateSummaryView: React.FC<AdvocateSummaryViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {causeList.map((item, idx) => {
+              {filteredCauseList.map((item, idx) => {
                 const statusCat = getStatusCategory(item.status);
                 const advTheme = ADVOCATE_THEMES[item.advocate] || {
                   avatarBg: '#475569',

@@ -355,8 +355,8 @@ export default function App() {
           }
 
           if (filter.advocate) {
-            const cleanAdv = normalizeAdvocateName(adv);
-            if (cleanAdv !== filter.advocate) continue;
+            const cleanAdv = normalizeAdvocateName(adv).toLowerCase();
+            if (cleanAdv !== normalizeAdvocateName(filter.advocate).toLowerCase()) continue;
           }
 
           if (filter.court) {
@@ -418,8 +418,8 @@ export default function App() {
 
       if (filter.advocate) {
         const rawAdv = row[cols.advCol] || '';
-        const cleanAdv = normalizeAdvocateName(rawAdv);
-        if (cleanAdv !== filter.advocate) continue;
+        const cleanAdv = normalizeAdvocateName(rawAdv).toLowerCase();
+        if (cleanAdv !== normalizeAdvocateName(filter.advocate).toLowerCase()) continue;
       }
 
       if (filter.court) {
@@ -1060,9 +1060,10 @@ export default function App() {
         {activeSheet === 'SUMMARY' ? (
           <AdvocateSummaryView
             data={data}
-            onSelectAdvocate={(advName) => {
-              setFilter((prev) => ({ ...prev, advocate: advName }));
-              setActiveSheet('HC CASE');
+            onSelectAdvocate={(advName, targetSheet) => {
+              setSelectedRowIndex(null);
+              setFilter({ ...DEFAULT_FILTER, advocate: advName });
+              setActiveSheet(targetSheet || 'TOTAL');
             }}
           />
         ) : activeSheet === 'CALENDAR' ? (
